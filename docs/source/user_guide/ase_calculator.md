@@ -69,8 +69,9 @@ from sevenn.calculator import SevenNetCalculator
 calc = SevenNetCalculator(model='7net-0', enable_lunatp=True)
 ```
 
-On CUDA, the calculator replays compatible calls by default and runs eagerly
-when it cannot reuse a capture. Pass `cuda_graph=False` to disable replay.
+The calculator runs eagerly by default. Pass `cuda_graph=True` to replay
+compatible CUDA calls; a call that cannot reuse a capture runs eagerly.
+Replay pays for small systems and costs time and memory for large ones.
 FlashTP uses eager execution.
 
 Compatible checkpoint radial MLPs use Hermite interpolation by default

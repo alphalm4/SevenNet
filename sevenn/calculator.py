@@ -184,7 +184,7 @@ class SevenNetCalculator(Calculator):
         compute_atomic_virial: bool = False,
         sevennet_config: Optional[Dict] = None,  # Not used in logic, just meta info
         fused: Optional[bool] = None,
-        cuda_graph: Optional[bool] = None,
+        cuda_graph: bool = False,
         radial_table: Optional[bool] = None,
         radial_knots: Optional[int] = None,
         radial_r_min: float = DEFAULT_RADIAL_TABLE_R_MIN,
@@ -222,8 +222,9 @@ class SevenNetCalculator(Calculator):
         fused: bool | None, default=None
             Use fused kernels for supported LunaTP checkpoints on CUDA.
             Enabled by default for those checkpoints.
-        cuda_graph: bool | None, default=None
-            Replay compatible CUDA calls by default. Set False to run eagerly.
+        cuda_graph: bool, default=False
+            Replay compatible CUDA calls. Replay pays for small systems
+            and costs time and memory for large ones.
         radial_table: bool | None, default=None
             Use Hermite interpolation by default for compatible checkpoints.
         radial_knots: int | None, default=None
@@ -401,8 +402,8 @@ class SevenNetCalculator(Calculator):
             for module in self.model.modules()
         )
         self._cuda_graph_supported = self.device.type == 'cuda' and not flash
-        self.cuda_graph = cuda_graph is not False and self._cuda_graph_supported
-        if flash and cuda_graph is True:
+        self.cuda_graph = bool(cuda_graph) and self._cuda_graph_supported
+        if flash and cuda_graph:
             warnings.warn('FlashTP runs eagerly because CUDA Graph replay is unsafe')
         self._graphs: OrderedDict = OrderedDict()  # topology -> entry or None
         self._graphs_seen: OrderedDict = OrderedDict()  # topologies seen once
@@ -784,7 +785,7 @@ class SevenNetD3Calculator(SumCalculator):
         vdw_cutoff: float = 9000,  # au^2, 0.52917726 angstrom = 1 au
         cn_cutoff: float = 1600,  # au^2, 0.52917726 angstrom = 1 au
         fused: Optional[bool] = None,
-        cuda_graph: Optional[bool] = None,
+        cuda_graph: bool = False,
         radial_table: Optional[bool] = None,
         radial_knots: Optional[int] = None,
         radial_r_min: float = DEFAULT_RADIAL_TABLE_R_MIN,

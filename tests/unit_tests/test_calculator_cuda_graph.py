@@ -20,7 +20,7 @@ def calculator(request):
         pytest.skip('LunaTP not available')
     return SevenNetCalculator(
         '7net-0_11July2024', device='cuda', enable_lunatp=enable_lunatp,
-        fused=False, radial_table=False,
+        fused=False, radial_table=False, cuda_graph=True,
     )
 
 
@@ -65,7 +65,7 @@ def _rattled_si(seed):
     return atoms
 
 
-def test_default_replay_refreshes_topology(calc):
+def test_replay_refreshes_topology(calc):
     assert calc.cuda_graph
     counts = set()
     for seed in range(1, 6):
@@ -158,6 +158,7 @@ def test_multimodal_model_has_no_host_sync():
     from sevenn.train.dataload import unlabeled_atoms_to_graph
 
     calc = SevenNetCalculator('7net-mf-0', modal='R2SCAN', device='cuda')
+    assert not calc.cuda_graph  # off by default
     atoms = _rattled_si(1)
     data = AtomGraphData.from_numpy_dict(
         unlabeled_atoms_to_graph(atoms, calc.cutoff)
