@@ -475,6 +475,8 @@ def test_auto_precompile_runs_once(tmp_path, monkeypatch, capsys):
     )
     monkeypatch.setenv('LUNAEQ_CACHE_DIR', str(tmp_path))
     monkeypatch.setenv('SEVENNET_LUNATP_PRECOMPILE_WORKERS', '3')
+    # `sevenn train` in this process (test_cli) leaves the training order set
+    monkeypatch.delenv('SEVENNET_LUNATP_PRECOMPILE_ORDER', raising=False)
     cfg = get_model_config()
 
     helper.auto_precompile({**cfg, KEY.RANDOM_SEED: 42, KEY.CONV_DENOMINATOR: 4.0})

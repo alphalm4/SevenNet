@@ -118,7 +118,9 @@ def test_default_fused_calculator(tmp_path):
         if isinstance(conv, LunaTPFusedRadialConvolution)
     ]
     assert convs
-    assert {(conv.knots, conv.table_r0) for conv in convs} == {(2048, 0.0)}
+    # default radial table: 0.002 A spacing on [0, cutoff]
+    knots = round(cutoff / 0.002) + 1
+    assert {(conv.knots, conv.table_r0) for conv in convs} == {(knots, 0.0)}
     atoms = atoms_with_ghosts()
     fewer_species = atoms[atoms.numbers != 1]
     empty_edges = atoms[:2]
