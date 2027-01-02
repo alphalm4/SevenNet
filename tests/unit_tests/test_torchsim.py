@@ -120,6 +120,37 @@ def test_sevenn_model_consistency(
     assert_model_calculator_consistency(sevenn_model, sevenn_calculator, sim_state)
 
 
+def test_sevenn_model_mixed_batch(
+    sevenn_model: SevenNetModel, sevenn_calculator: SevenNetCalculator
+) -> None:
+    """A batch of different sizes, with a system without edges, equals ASE."""
+    systems = [
+        bulk('NaCl', 'rocksalt', a=5.6, cubic=True),
+        bulk('Ar', 'sc', a=20.0),
+        bulk('Cu') * (3, 2, 1),
+    ]
+    for i, atoms in enumerate(systems):
+        atoms.rattle(0.05, seed=i)
+    state = ts.io.atoms_to_state(systems, device=DEVICE, dtype=DTYPE)
+    output = {k: v.cpu().double() for k, v in sevenn_model(state).items()}
+    forces = output['forces'].split([len(atoms) for atoms in systems])
+    for i, atoms in enumerate(systems):
+        atoms.calc = sevenn_calculator
+        torch.testing.assert_close(
+            output['energy'][i].item(), atoms.get_potential_energy(),
+            rtol=1e-5, atol=1e-5,
+        )
+        torch.testing.assert_close(
+            forces[i], torch.from_numpy(atoms.get_forces()).double(),
+            rtol=0, atol=1e-4,
+        )
+        torch.testing.assert_close(
+            output['stress'][i],
+            torch.from_numpy(atoms.get_stress(voigt=False)).double(),
+            rtol=0, atol=1e-5,
+        )
+
+
 def test_sevenn_model_left_handed_cell_stress(sevenn_model: SevenNetModel) -> None:
     """Test that left-handed cells produce the same stress as right-handed cells."""
     atoms_rh = bulk('Si', 'diamond', a=5.0, cubic=True)

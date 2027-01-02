@@ -7,10 +7,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
-from torch_geometric.loader.dataloader import Collater
 
 import sevenn._keys as key
-from sevenn.atom_graph_data import AtomGraphData
 from sevenn.batch_d3 import BatchD3
 from sevenn.nn.inference_prepare import InferenceOptions, prepare_inference
 from sevenn.scripts.backward_compatibility import modal_attribute
@@ -188,78 +186,35 @@ class SevenNetModel(ModelInterface):  # type: ignore[misc,valid-type]
 
         self.prepared.on_species(state.atomic_numbers)
 
-        # Batched neighbor list using linked-cell algorithm with row-vector cell
+        # One graph for the whole batch. A graph per system would wait for the GPU
+        # several times per system.
         positions = state.positions
-        n_systems = int(state.system_idx.max().item() + 1)
-        edge_index, mapping_system, unit_shifts = self.neighbor_list_fn(
-            positions,
-            state.row_vector_cell,
-            state.pbc,
-            self.cutoff,
-            state.system_idx,
+        cell = state.row_vector_cell
+        edge_idx, edge_system, unit_shifts = self.neighbor_list_fn(
+            positions, cell, state.pbc, self.cutoff, state.system_idx,
         )
-
-        # Build per-system SevenNet AtomGraphData by slicing the global NL
-        n_atoms_per_system = state.system_idx.bincount()
-        stride = torch.cat(
-            (
-                torch.tensor([0], device=self._device, dtype=torch.long),
-                n_atoms_per_system.cumsum(0),
-            ),
+        src, dst = edge_idx
+        shifts = torch.einsum(
+            'ei,eij->ej', unit_shifts.to(cell.dtype), cell[edge_system]
         )
+        graph = {
+            key.ATOMIC_NUMBERS: state.atomic_numbers.long(),
+            key.EDGE_IDX: edge_idx,
+            key.EDGE_VEC: positions[dst] - positions[src] + shifts,
+            key.BATCH: state.system_idx,
+            key.CELL_VOLUME: torch.linalg.det(cell).abs(),
+        }
+        if self.task is not None:
+            graph[key.DATA_TASK] = [self.task] * state.n_systems
 
-        data_list = []
-        for sys_idx in range(n_systems):
-            sys_start = stride[sys_idx].item()
-            sys_end = stride[sys_idx + 1].item()
-
-            pos = positions[sys_start:sys_end]
-            row_vector_cell = state.row_vector_cell[sys_idx]
-            atomic_nums = state.atomic_numbers[sys_start:sys_end]
-
-            mask = mapping_system == sys_idx
-            edge_idx_sys_global = edge_index[:, mask]
-            unit_shifts_sys = unit_shifts[mask]
-
-            # Convert global indices to local indices
-            edge_idx = edge_idx_sys_global - sys_start
-            shifts = torch.mm(unit_shifts_sys, row_vector_cell)
-            edge_vec = pos[edge_idx[1]] - pos[edge_idx[0]] + shifts
-            vol = torch.det(row_vector_cell).abs()
-
-            data = {
-                key.NODE_FEATURE: atomic_nums,
-                key.ATOMIC_NUMBERS: atomic_nums.to(
-                    dtype=torch.int64,
-                    device=self._device,
-                ),
-                key.POS: pos,
-                key.EDGE_IDX: edge_idx,
-                key.EDGE_VEC: edge_vec,
-                key.CELL: row_vector_cell,
-                key.CELL_SHIFT: unit_shifts_sys,
-                key.CELL_VOLUME: vol,
-                key.NUM_ATOMS: torch.tensor(len(atomic_nums), device=self._device),
-                key.DATA_TASK: self.task,
-            }
-            data[key.INFO] = {}
-
-            data = AtomGraphData(**data)
-            data_list.append(data)
-
-        batched_data = Collater([], follow_batch=None, exclude_keys=None)(data_list)
-        batched_data.to(self._device)
-
-        output = self.model(batched_data)
+        output = self.model(graph)
 
         results: dict[str, torch.Tensor] = {}
         energy = output[key.PRED_TOTAL_ENERGY]
         if energy is not None:
             results['energy'] = energy
         else:
-            results['energy'] = torch.zeros(
-                int(state.system_idx.max().item() + 1), device=self._device,
-            )
+            results['energy'] = torch.zeros(state.n_systems, device=self._device)
 
         forces = output[key.PRED_FORCE]
         if forces is not None:

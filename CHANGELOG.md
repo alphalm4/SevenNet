@@ -25,6 +25,7 @@ All notable changes to this project will be documented in this file.
 - ML-IAP ghost handling follows the number of MPI ranks.
 - ASE, ML-IAP, TorchSim and ALCHEMI share one inference preparation (`sevenn.nn.inference_prepare`) with the same options and defaults.
 - Training no longer syncs with the GPU every step
+- `SevenNetModel` for TorchSim evaluates a batch as one graph instead of building a graph per system
 - The default dtype of the rescale layer is changed to double precision. Use the `SEVENN_SHIFT_SCALE_DTYPE` environment variable for backward single-precision compatibility.
 - The recommended LAMMPS ML-IAP version is bumped to `stable_22Jul2025_update4`.
 
